@@ -9,4 +9,3 @@ dependencies:
   - pandas=1.*
   - referenceseeker==1.8.0
   - pyyaml
-  - ncbi-datasets-pylib
