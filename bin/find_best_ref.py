@@ -2,13 +2,13 @@ import argparse
 import pathlib
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 import zipfile
 
 import pandas as pd
 import yaml
-from ncbi.datasets import GenomeApi as DatasetsGenomeApi
-from ncbi.datasets.openapi import ApiClient as DatasetsApiClient
-from ncbi.datasets.openapi import ApiException as DatasetsApiException
 
 
 def read_clusters(yaml_path: pathlib.Path) -> tuple([dict, set]):
@@ -83,23 +83,22 @@ def get_best_hit(candidates_df):
 
 def download_from_ncbi(accession_nr, output_dir):
     output_dir = pathlib.Path(output_dir)
-    accessions = [accession_nr]
     zipfile_name = output_dir.joinpath("ncbi_dataset.zip")
     ref_genome = output_dir.joinpath("ref_genome.seq")
-    with DatasetsApiClient() as api_client:
-        genome_api = DatasetsGenomeApi(api_client)
-        try:
-            print("Begin download of genome data package ...")
-            genome_ds_download = genome_api.download_assembly_package(
-                accessions,
-                include_annotation_type=["RNA_FASTA", "PROT_FASTA"],
-                _preload_content=False,
-            )
-            with open(zipfile_name, "wb") as f:
-                f.write(genome_ds_download.data)
-            print(f"Download completed -- see {zipfile_name}")
-        except DatasetsApiException as e:
-            sys.exit(f"Exception when calling download_assembly_package: {e}\n")
+    accession = urllib.parse.quote(str(accession_nr), safe="")
+    query = urllib.parse.urlencode({"include_annotation_type": "GENOME_FASTA"})
+    url = (
+        "https://api.ncbi.nlm.nih.gov/datasets/v2/genome/accession/"
+        f"{accession}/download?{query}"
+    )
+    print("Begin download of genome data package ...")
+    try:
+        with urllib.request.urlopen(url) as response:
+            zipfile_name.write_bytes(response.read())
+    except urllib.error.HTTPError as e:
+        details = e.read().decode("utf-8", errors="replace")
+        sys.exit(f"Exception when calling NCBI Datasets API: {e}\n{details}\n")
+    print(f"Download completed -- see {zipfile_name}")
     with zipfile.ZipFile(zipfile_name, "r") as zip_ref:
         zip_ref.extractall(output_dir)
     for item in output_dir.joinpath("ncbi_dataset", "data").glob("**/*.fna"):
